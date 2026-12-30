@@ -23,6 +23,9 @@ public sealed class GatewayOptions
     /// <summary>Reloads configuration when files in the config folder change.</summary>
     public bool WatchConfig { get; set; } = true;
 
+    /// <summary>Fail closed on warnings, disable debug services and keep only request metadata.</summary>
+    public bool RestrictedMode { get; set; }
+
     /// <summary>Hosts a request echo backend at <c>/_local/echo</c> for trying policies without a real backend.</summary>
     public bool EnableEchoBackend { get; set; } = true;
 
@@ -60,7 +63,7 @@ public sealed class GatewayOptions
     public string? ManagementKey { get; set; }
 
     /// <summary>Accepts self-signed backend certificates. Fine for local development; don't use it elsewhere.</summary>
-    public bool AllowUntrustedBackendCertificates { get; set; } = true;
+    public bool AllowUntrustedBackendCertificates { get; set; }
 
     /// <summary>Adds an <c>x-apim-local-trace</c> response header that lists the executed policies.</summary>
     public bool EmitTraceHeader { get; set; } = true;
@@ -110,7 +113,8 @@ public sealed class ConfigStore : IHostedService, IDisposable
                 .FirstOrDefault(File.Exists);
         }
         var overrides = string.IsNullOrEmpty(_options.OverridesPath) ? null : Path.GetFullPath(_options.OverridesPath);
-        return new ConfigSources(ConfigRoot, overrides, local is null ? null : Path.GetFullPath(local), ConfigurationSettings.Read(_configuration));
+        return new ConfigSources(ConfigRoot, overrides, local is null ? null : Path.GetFullPath(local),
+            ConfigurationSettings.Read(_configuration), StrictValidation: _options.RestrictedMode, RestrictedMode: _options.RestrictedMode);
     }
 
     /// <summary>Files outside the artifacts folder that also trigger a reload.</summary>

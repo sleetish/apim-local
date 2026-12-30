@@ -47,7 +47,7 @@ public sealed class BackendForwarder : IDisposable
     {
         var backendUri = context.BuildBackendUri();
         var exchange = new BackendExchange();
-        context.Record.Backend.Add(exchange);
+        if (!context.Record.MetadataOnly) context.Record.Backend.Add(exchange);
         var started = context.Elapsed;
         var transformer = new ContextTransformer(context, backendUri, exchange);
         var requestConfig = new ForwarderRequestConfig
@@ -153,6 +153,7 @@ public sealed class BackendForwarder : IDisposable
 
             proxyRequest.Headers.TryAddWithoutValidation("X-Forwarded-For", _context.Request.IpAddress);
 
+            if (_context.Record.MetadataOnly) return ValueTask.CompletedTask;
             var sent = proxyRequest.Headers.Select(h => new KeyValuePair<string, string[]>(h.Key, h.Value.ToArray()))
                 .Concat(proxyRequest.Content?.Headers.Select(h => new KeyValuePair<string, string[]>(h.Key, h.Value.ToArray())) ?? Enumerable.Empty<KeyValuePair<string, string[]>>());
             _exchange.Request = HttpSnapshot.Create(sent, body, proxyRequest.Method.Method, proxyRequest.RequestUri!.ToString());
@@ -174,7 +175,8 @@ public sealed class BackendForwarder : IDisposable
 
             response.Body.Replace(await proxyResponse.Content.ReadAsByteArrayAsync(cancellationToken));
             _context.Response = response;
-            _exchange.Response = HttpSnapshot.Create(response.Headers, response.Body.Raw, status: response.StatusCode);
+            if (!_context.Record.MetadataOnly)
+                _exchange.Response = HttpSnapshot.Create(response.Headers, response.Body.Raw, status: response.StatusCode);
 
             // Returning false tells YARP not to copy the body; the pipeline writes the response after outbound policies run.
             return false;

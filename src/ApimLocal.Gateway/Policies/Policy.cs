@@ -83,7 +83,7 @@ public sealed class PolicyRuntime
                 Source = policy.Source,
                 StartMs = started.TotalMilliseconds,
             };
-            context.Record.Steps.Add(step);
+            if (!context.Record.MetadataOnly) context.Record.Steps.Add(step);
 
             if (policy is NoOpPolicy noOp)
             {

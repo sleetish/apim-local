@@ -21,6 +21,7 @@ COPY --from=build /app .
 # load after it, so this makes the gateway listen on all interfaces where the published port reaches it.
 ENV ASPNETCORE_URLS=http://+:8080 \
     Urls=http://+:8080 \
+    Gateway__RequireManagementKey=true \
     Gateway__ConfigPath=/config \
     Gateway__PollIntervalSeconds=2 \
     Gateway__GeneratedPath=/tmp/apim-local/generated

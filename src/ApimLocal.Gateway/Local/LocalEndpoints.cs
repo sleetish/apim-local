@@ -106,6 +106,8 @@ public static class LocalEndpoints
         });
 
         app.MapGet(GatewayContract.Endpoints.Toggles, (RuntimeToggles toggles) => Json(new JObject { ["disabled"] = new JArray(toggles.Disabled) }));
+        if (options.RestrictedMode) return;
+
         app.MapPut(GatewayContract.Endpoints.Toggles, async (HttpRequest request, RuntimeToggles toggles) =>
         {
             var body = JObject.Parse(await new StreamReader(request.Body).ReadToEndAsync());

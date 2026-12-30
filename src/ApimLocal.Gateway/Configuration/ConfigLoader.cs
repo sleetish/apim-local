@@ -32,7 +32,8 @@ public sealed class ConfigLoadException : Exception
 
 /// <summary>What to load: the APIOps artifacts folder plus optional override and overlay files.</summary>
 /// <param name="Settings">Local settings from .NET configuration (<c>ApimLocal__*</c>), layered over the local settings file.</param>
-public sealed record ConfigSources(string ArtifactsRoot, string? OverridesPath, string? LocalSettingsPath, JObject? Settings = null, bool StrictValidation = false);
+public sealed record ConfigSources(string ArtifactsRoot, string? OverridesPath, string? LocalSettingsPath, JObject? Settings = null,
+    bool StrictValidation = false, bool RestrictedMode = false);
 
 /// <summary>
 /// Loads an APIOps extractor artifacts folder:
@@ -161,6 +162,12 @@ public sealed class ConfigLoader
         foreach (var dupe in apis.GroupBy(a => (a.RoutePrefix.ToLowerInvariant(), a.VersioningScheme, (a.Version ?? string.Empty).ToLowerInvariant())).Where(g => g.Count() > 1))
             errors.Add($"APIs {string.Join(", ", dupe.Select(a => a.Id))} share the route '{dupe.Key.Item1}'.");
 
+        if (sources.RestrictedMode)
+        {
+            if (warnings.Count > 0) errors.Add("Restricted mode does not allow configuration warnings.");
+            if (disabled.Any()) errors.Add("Restricted mode does not allow disabled policies.");
+        }
+
         // Compile errors are reported even when other errors exist, but code is only loaded for a clean configuration.
         var build = _compiler.Build(expressions, emit: errors.Count == 0);
         foreach (var diagnostic in build.Diagnostics) errors.Report(diagnostic);
@@ -287,7 +294,13 @@ public sealed class ConfigLoader
     {
         var result = new List<OperationDefinition>();
         using var stream = File.OpenRead(path);
-        var document = new OpenApiStreamReader().Read(stream, out var diagnostic);
+        Microsoft.OpenApi.Models.OpenApiDocument document;
+        OpenApiDiagnostic diagnostic;
+        try { document = new OpenApiStreamReader().Read(stream, out diagnostic); }
+        catch (Microsoft.OpenApi.Readers.Exceptions.OpenApiUnsupportedSpecVersionException ex)
+        {
+            throw new ConfigLoadException(new[] { $"apis/{api.Id}/{Path.GetFileName(path)}: {ex.Message} Use an OpenAPI 3.0 route specification." });
+        }
         foreach (var error in diagnostic.Errors.Take(3))
             warnings.Add($"apis/{api.Id}/{Path.GetFileName(path)}: {error.Message} ({error.Pointer})");
         if (document?.Paths is null) return result;

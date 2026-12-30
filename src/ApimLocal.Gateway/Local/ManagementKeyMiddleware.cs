@@ -23,10 +23,12 @@ public sealed class ManagementKeyMiddleware
 
     private readonly RequestDelegate _next;
     private readonly byte[]? _key;
+    private readonly bool _restricted;
 
     public ManagementKeyMiddleware(RequestDelegate next, IOptions<GatewayOptions> options)
     {
         _next = next;
+        _restricted = options.Value.RestrictedMode;
         var key = options.Value.ManagementKey;
         _key = string.IsNullOrEmpty(key) ? null : Encoding.UTF8.GetBytes(key);
     }
@@ -34,6 +36,19 @@ public sealed class ManagementKeyMiddleware
     public async Task InvokeAsync(HttpContext http, UiSessions sessions)
     {
         var path = http.Request.Path.Value ?? string.Empty;
+        if (_restricted && http.Request.Path.StartsWithSegments("/_local"))
+        {
+            // No token minting, echo, UI sessions, toggles, reloads or secret-bearing configuration.
+            if (HttpMethods.IsGet(http.Request.Method) && path == "/_local/health")
+                await _next(http);
+            else if (HttpMethods.IsGet(http.Request.Method) && http.Request.Path.StartsWithSegments("/_local/api/requests"))
+            {
+                if (Matches(http.Request.Headers[HeaderName].ToString())) await _next(http);
+                else http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            }
+            else http.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
         if (_key is null || !IsProtected(path))
         {
             await _next(http);

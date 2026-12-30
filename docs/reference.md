@@ -29,6 +29,26 @@ tools, and the management key that protects its management API.
 Every gateway response includes an `x-apim-local-request-id` header, which you can use to look
 up its record.
 
+## Restricted mode
+
+Set `Gateway__RestrictedMode=true` and provide an ephemeral `Gateway__ManagementKey` through the process environment.
+Use `--port 0` for a free loopback port. Check both `restrictedMode` and `configLoaded` in the ready line,
+then require `status=ok` from `/_local/health`. Containers require the key even in normal mode.
+Keep port publication limited to loopback. Compose reads `APIM_LOCAL_MANAGEMENT_KEY`.
+
+Only GET health and header-authenticated GET request summaries and details remain available under
+`/_local`. History retains operation, method, status, timing and generated IDs. It omits paths, queries,
+headers, bodies, exchanges, policy steps, subscription identity and error details.
+This mode disables gateway log providers, OTLP, trace headers, automatic reload, development tokens,
+echo, OAuth, and untrusted backend certificates. Kestrel caps requests at 4 MiB. Configuration
+warnings or disabled policies fail loading. Run `validate` with the same setting for diagnostics.
+
+Use trusted synthetic artifacts only. Policies execute in process, can perform I/O and can return
+data. This mode does not isolate code, control external profilers or redact actual HTTP payloads.
+The reader accepts OpenAPI 3.0 route specifications. For Unify, run the Unify repository's
+`npm run gateway:test -- <absolute-path-to-ApimLocal.Gateway.dll>` to test generated policies
+with ephemeral keys. The gateway has no runtime dependency on Unify.
+
 ## Settings
 
 Set these in `appsettings.json`, as command-line arguments such as
@@ -42,7 +62,9 @@ Set these in `appsettings.json`, as command-line arguments such as
 | `Gateway:WatchConfig` | `true` | Reloads when files change. |
 | `Gateway:PollIntervalSeconds` | `0` | Also checks for changes on a timer. The Docker image sets `2`, because bind mounts on Windows and macOS often don't deliver file events. |
 | `Gateway:EnableEchoBackend` | `true` | Hosts `/_local/echo`. |
-| `Gateway:AllowUntrustedBackendCertificates` | `true` | Accepts self-signed backend certificates. |
+| `Gateway:AllowUntrustedBackendCertificates` | `false` | Explicit opt-in for isolated development certificates outside restricted mode. |
+| `Gateway:RestrictedMode` | `false` | Require a management key and restrict developer services and data collection. |
+| `Gateway:RequireManagementKey` | `false` locally, `true` in the image | Refuse to listen without a nonblank key. |
 | `Gateway:EmitTraceHeader` | `true` | Adds the `x-apim-local-trace` response header. |
 | `Gateway:DebugExpressions` | `true` | Compiles expressions without optimizations, so the debugger shows every local. Set it to `false` to measure performance closer to a release build. |
 | `Gateway:ManagementKey` | Not set | When set, management endpoints require it in the `X-ApimLocal-Key` header. For details, see [Management key](#management-key). |

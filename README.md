@@ -57,7 +57,8 @@ apim-local --artifacts /path/to/your-repo/artifacts --settings /path/to/your-rep
 ```
 
 ```bash
-docker run --rm -p 8080:8080 \
+export Gateway__ManagementKey="$(openssl rand -hex 32)"
+docker run --rm -p 127.0.0.1:8080:8080 -e Gateway__ManagementKey \
   -v /path/to/your-repo/artifacts:/config:ro \
   -v /path/to/your-repo/apim-local.yaml:/settings/apim-local.yaml:ro \
   -e Gateway__LocalSettingsPath=/settings/apim-local.yaml \
@@ -65,6 +66,10 @@ docker run --rm -p 8080:8080 \
 ```
 
 For the settings file and the rest of the setup, see [Get started](docs/getting-started.md).
+
+The container requires a management key. Compose reads `APIM_LOCAL_MANAGEMENT_KEY`. Use the
+[restricted mode](docs/reference.md#restricted-mode) for synthetic authorization tests, including
+Unify. The normal debugger retains request bodies and headers. Only load trusted policy code.
 
 ## VS Code extension
 

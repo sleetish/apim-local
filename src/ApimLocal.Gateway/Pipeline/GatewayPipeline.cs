@@ -46,19 +46,20 @@ public sealed class GatewayPipeline
         var method = http.Request.Method.ToUpperInvariant();
         var path = http.Request.Path.HasValue ? http.Request.Path.Value! : "/";
         var logMethod = method.Replace("\r", string.Empty).Replace("\n", string.Empty);
-        var logPath = path.Replace("\r", string.Empty).Replace("\n", string.Empty);
+        var logPath = _options.RestrictedMode ? "[redacted]" : path.Replace("\r", string.Empty).Replace("\n", string.Empty);
         var record = new RequestRecord
         {
             Method = method,
-            Path = path,
-            Query = http.Request.QueryString.HasValue ? http.Request.QueryString.Value : null,
+            MetadataOnly = _options.RestrictedMode,
+            Path = _options.RestrictedMode ? "[redacted]" : path,
+            Query = !_options.RestrictedMode && http.Request.QueryString.HasValue ? http.Request.QueryString.Value : null,
         };
 
         var snapshot = _store.Current;
         if (snapshot == GatewaySnapshot.Empty && _store.LoadErrors.Count > 0)
         {
             await RejectAsync(http, record, started, 503, "The gateway configuration failed to load. Fix the errors and save to reload.",
-                "Configuration failed to load", _store.LoadErrors);
+                "Configuration failed to load", record.MetadataOnly ? null : _store.LoadErrors);
             return;
         }
 
@@ -79,7 +80,8 @@ public sealed class GatewayPipeline
         context.Record = record;
         record.ApiId = match.Api.Id;
         record.OperationId = match.Operation.Id;
-        record.ClientRequest = HttpSnapshot.Create(context.Request.Headers, context.Request.Body.Raw, method, context.Request.OriginalUrl.ToString());
+        if (!record.MetadataOnly)
+            record.ClientRequest = HttpSnapshot.Create(context.Request.Headers, context.Request.Body.Raw, method, context.Request.OriginalUrl.ToString());
 
         if (!ResolveSubscription(context, snapshot))
         {
@@ -95,7 +97,7 @@ public sealed class GatewayPipeline
         }
 
         record.ProductId = context.Product?.Id;
-        record.Subscription = context.Subscription?.Id;
+        if (!record.MetadataOnly) record.Subscription = context.Subscription?.Id;
 
         var document = snapshot.Policies[(match.Api.Id, match.Operation.Id, context.Product?.Id ?? string.Empty)];
         TagRequest(System.Diagnostics.Activity.Current, context);
@@ -127,8 +129,9 @@ public sealed class GatewayPipeline
         context.Response.Headers.Set(RequestIdHeader, record.Id);
 
         record.Status = context.Response.StatusCode;
-        record.ClientResponse = HttpSnapshot.Create(context.Response.Headers, context.Response.Body.Raw, status: context.Response.StatusCode);
-        if (context.LastError is { } lastError)
+        if (!record.MetadataOnly)
+            record.ClientResponse = HttpSnapshot.Create(context.Response.Headers, context.Response.Body.Raw, status: context.Response.StatusCode);
+        if (!record.MetadataOnly && context.LastError is { } lastError)
         {
             record.Error = new JObject
             {
@@ -156,17 +159,20 @@ public sealed class GatewayPipeline
     {
         record.Status = status;
         record.Outcome = outcome;
-        record.ClientRequest ??= HttpSnapshot.Create(
+        if (!record.MetadataOnly) record.ClientRequest ??= HttpSnapshot.Create(
             http.Request.Headers.Select(h => new KeyValuePair<string, string[]>(h.Key, h.Value.Select(v => v ?? string.Empty).ToArray())),
             Array.Empty<byte>(), record.Method, http.Request.GetDisplayUrl());
 
         http.Response.Headers[RequestIdHeader] = record.Id;
         await WriteErrorAsync(http, status, message, details);
 
-        var json = new JObject(new JProperty("statusCode", status), new JProperty("message", message));
-        record.ClientResponse = HttpSnapshot.Create(
-            new[] { new KeyValuePair<string, string[]>("Content-Type", new[] { "application/json" }) },
-            Encoding.UTF8.GetBytes(json.ToString()), status: status);
+        if (!record.MetadataOnly)
+        {
+            var json = new JObject(new JProperty("statusCode", status), new JProperty("message", message));
+            record.ClientResponse = HttpSnapshot.Create(
+                new[] { new KeyValuePair<string, string[]>("Content-Type", new[] { "application/json" }) },
+                Encoding.UTF8.GetBytes(json.ToString()), status: status);
+        }
         record.ElapsedMs = started.Elapsed.TotalMilliseconds;
         _log.Add(record);
         System.Diagnostics.Activity.Current?.SetTag("apim_local.outcome", outcome);
@@ -303,7 +309,8 @@ public sealed class GatewayPipeline
             Path = section,
         };
 
-        context.Response = ErrorResponse(error.StatusCode, error.Message);
+        context.Response = ErrorResponse(error.StatusCode,
+            context.Record.MetadataOnly && error.StatusCode >= 500 ? "Gateway request failed" : error.Message);
         foreach (var (name, value) in error.ResponseHeaders) context.Response.Headers.Set(name, value);
         context.Terminated = false;
 

@@ -69,6 +69,7 @@ public sealed class BackendExchange
 /// <summary>Everything recorded about one request.</summary>
 public sealed class RequestRecord
 {
+    [JsonIgnore] public bool MetadataOnly { get; init; }
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
     public string Method { get; set; } = string.Empty;

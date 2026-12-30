@@ -33,9 +33,29 @@ if (validate) ValidateCommand.Configure(builder);
 // YARP logs raw destination URLs and exceptions, which can include backend credentials.
 builder.Logging.AddFilter("Yarp.ReverseProxy.Forwarder", LogLevel.None);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
-builder.AddGatewayTelemetry();
+var restricted = builder.Configuration.GetValue<bool>("Gateway:RestrictedMode");
+if (!validate && (restricted || builder.Configuration.GetValue<bool>("Gateway:RequireManagementKey"))
+    && string.IsNullOrWhiteSpace(builder.Configuration["Gateway:ManagementKey"]))
+{
+    Console.Error.WriteLine("Set Gateway__ManagementKey before starting this gateway.");
+    return 1;
+}
+if (!restricted) builder.AddGatewayTelemetry();
+else
+{
+    // Keep request data out of framework logging, policy logs and OTLP.
+    builder.Logging.ClearProviders();
+    builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = 4 * 1024 * 1024);
+}
 
 builder.Services.Configure<GatewayOptions>(builder.Configuration.GetSection("Gateway"));
+builder.Services.PostConfigure<GatewayOptions>(options =>
+{
+    if (!options.RestrictedMode) return;
+    options.AllowUntrustedBackendCertificates = false;
+    options.EmitTraceHeader = options.EnableEchoBackend = options.WatchConfig = false;
+    options.PollIntervalSeconds = 0;
+});
 builder.Services.AddHttpForwarder();
 
 builder.Services.AddSingleton<RequestLog>();
@@ -77,6 +97,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
         ["pid"] = Environment.ProcessId,
         ["apiVersion"] = ManagementEndpoints.ApiVersion,
         ["configLoaded"] = app.Services.GetRequiredService<ConfigStore>().LoadErrors.Count == 0,
+        ["restrictedMode"] = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value.RestrictedMode,
     };
     Console.Out.WriteLine("APIM-LOCAL-READY " + ready.ToString(Newtonsoft.Json.Formatting.None));
     Console.Out.Flush();

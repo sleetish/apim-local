@@ -2,7 +2,7 @@ services:
   apim-local:
     build: .
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       # Point ARTIFACTS_PATH at your APIOps artifacts folder, for example ../my-apis/artifacts.
       - ${ARTIFACTS_PATH:-./config}:/config:ro
@@ -11,6 +11,8 @@ services:
       Gateway__LocalSettingsPath: /settings/apim-local.yaml
       # The VS Code extension passes the management key it generates in APIM_LOCAL_MANAGEMENT_KEY.
       Gateway__ManagementKey: ${APIM_LOCAL_MANAGEMENT_KEY:-}
+      Gateway__RequireManagementKey: "true"
+      Gateway__AllowUntrustedBackendCertificates: "false"
       # Optional: an APIOps publisher override file. Mount it and uncomment.
       # Gateway__OverridesPath: /settings/configuration.local.yaml
     extra_hosts:

@@ -28,6 +28,7 @@ reads local settings from `apim-local.yaml` in the repository root.
     To use Docker instead:
 
     ```bash
+    export APIM_LOCAL_MANAGEMENT_KEY="$(openssl rand -hex 32)"
     ARTIFACTS_PATH=/path/to/your-repo/artifacts \
     LOCAL_SETTINGS_PATH=/path/to/your-repo/apim-local.yaml \
     docker compose up --build
@@ -36,7 +37,7 @@ reads local settings from `apim-local.yaml` in the repository root.
 1.  Check what loaded:
 
     ```bash
-    curl http://localhost:8080/_local/status
+    curl -H "X-ApimLocal-Key: $APIM_LOCAL_MANAGEMENT_KEY" http://127.0.0.1:8080/_local/status
     ```
 
     The startup log lists every route, and warns about anything that can't run locally, such
@@ -63,12 +64,17 @@ folder, which only suits a clone of this repository. For the other options, see
 To run the container image:
 
 ```bash
-docker run --rm -p 8080:8080 \
+export Gateway__ManagementKey="$(openssl rand -hex 32)"
+docker run --rm -p 127.0.0.1:8080:8080 -e Gateway__ManagementKey \
   -v /path/to/your-repo/artifacts:/config:ro \
   -v /path/to/your-repo/apim-local.yaml:/settings/apim-local.yaml:ro \
   -e Gateway__LocalSettingsPath=/settings/apim-local.yaml \
   ghcr.io/jgarverick/apim-local:latest
 ```
+
+The image requires a management key. For local management calls including token minting,
+pass `X-ApimLocal-Key` with the key for the running instance. The sample below assumes
+the unkeyed loopback development process.
 
 ## Try the sample API
 
