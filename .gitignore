@@ -5,3 +5,5 @@ obj/
 *artifacts/*
 .apim-local/
 __pycache__/
+
+.fake
